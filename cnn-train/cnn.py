@@ -67,7 +67,7 @@ show_images(full_train_dataset, n=10, save_path=out_dir / "sample_chars.png")
 
 # 2. Architektúra CNN
 class KuzushijiCNN(nn.Module):
-    def __init__(self, num_classes: int = NUM_CLASSES):
+    def __init__(self, num_classes: int = NUM_CLASSES, dropout_p: float = 0.3):
         super().__init__()
         self.features = nn.Sequential(
             nn.Conv2d(in_channels=1, out_channels=16, kernel_size=3, padding=1),
@@ -82,6 +82,7 @@ class KuzushijiCNN(nn.Module):
             nn.Flatten(),
             nn.Linear(32 * 7 * 7, 128),
             nn.ReLU(),
+            nn.Dropout(p = dropout_p),
             nn.Linear(128, num_classes),
         )
 
@@ -159,7 +160,7 @@ def run_training(model, train_dl, val_dl, dev, epochs: int = 10, lr: float = 1e-
 
 
 EPOCHS = 10
-cnn_model = KuzushijiCNN(num_classes=NUM_CLASSES).to(device)
+cnn_model = KuzushijiCNN(num_classes=NUM_CLASSES, dropout_p=0.3).to(device)
 history = run_training(cnn_model, train_loader, val_loader, device, epochs=EPOCHS, lr=1e-3)
 
 # Graf priebehu učenia + uloženie do outputs/
