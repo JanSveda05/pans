@@ -7,6 +7,9 @@ from PIL import Image, ImageOps
 import torchvision.transforms as transforms
 
 
+# Cesty sú od priečinka, v ktorom leží skript, nech sa spúšťa odkiaľkoľvek
+BASE_DIR = Path(__file__).resolve().parent
+
 NUM_CLASSES = 10
 CLASS_NAMES = ["o", "ki", "su", "tsu", "na", "ha", "ma", "ya", "re", "wo"]
 
@@ -65,7 +68,7 @@ def preprocess_image(image_path: Path, invert_colors: bool = False):
 
 def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    weights_path = Path("models/best_drop_0.2_batch_64_chan_32_augm_bNorm_epoch15/kuzushiji_cnn.pt")
+    weights_path = BASE_DIR / "models/best_drop_0.2_batch_64_chan_32_augm_bNorm_epoch15/kuzushiji_cnn.pt"
 
     if not weights_path.exists():
         raise FileNotFoundError(
@@ -76,9 +79,9 @@ def main() -> None:
 
     # Sem doplňte cesty k vlastným obrázkom
     custom_images = [
-        Path("data/test/tsu.png"),
-        Path("data/test/sam_nevim_co_to_je.png"),
-        Path("data/test/ya.png"),
+        BASE_DIR / "data/test/tsu.png",
+        BASE_DIR / "data/test/sam_nevim_co_to_je.png",
+        BASE_DIR / "data/test/ya.png",
     ]
 
 

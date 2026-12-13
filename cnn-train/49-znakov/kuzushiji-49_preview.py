@@ -2,7 +2,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-data_dir = Path("data/k49")
+# Cesty sú od priečinka, v ktorom leží skript, nech sa spúšťa odkiaľkoľvek
+BASE_DIR = Path(__file__).resolve().parent
+data_dir = BASE_DIR / "data/k49"
 
 X_train = np.load(data_dir / "k49-train-imgs.npz")["arr_0"]
 y_train = np.load(data_dir / "k49-train-labels.npz")["arr_0"]

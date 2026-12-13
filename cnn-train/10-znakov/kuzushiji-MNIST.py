@@ -29,7 +29,9 @@ set_seed(42)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Používané zariadenie: {device}")
 
-out_dir = Path("outputs")
+# Cesty sú od priečinka, v ktorom leží skript, nech sa spúšťa odkiaľkoľvek
+BASE_DIR = Path(__file__).resolve().parent
+out_dir = BASE_DIR / "outputs"
 out_dir.mkdir(parents=True, exist_ok=True)
 
 # 1. Dáta: Kuzushiji-MNIST (28x28, grayscale, 10 tried)
@@ -54,13 +56,13 @@ eval_transform = transforms.Compose([
 ])
 
 full_train_aug = torchvision.datasets.KMNIST(
-    root="./data", train=True, download=False, transform=train_transform
+    root=BASE_DIR / "data", train=True, download=False, transform=train_transform
 )
 full_train_eval = torchvision.datasets.KMNIST(
-    root="./data", train=True, download=False, transform=eval_transform
+    root=BASE_DIR / "data", train=True, download=False, transform=eval_transform
 )
 test_dataset = torchvision.datasets.KMNIST(
-    root="./data", train=False, download=False, transform=eval_transform
+    root=BASE_DIR / "data", train=False, download=False, transform=eval_transform
 )
 
 indices = np.arange(len(full_train_eval))

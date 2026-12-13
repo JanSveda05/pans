@@ -32,10 +32,12 @@ set_seed(42)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Používané zariadenie: {device}")
 
-data_dir = Path("data/k49")
+# Cesty sú od priečinka, v ktorom leží skript, nech sa spúšťa odkiaľkoľvek
+BASE_DIR = Path(__file__).resolve().parent
+data_dir = BASE_DIR / "data/k49"
 
 # Vlastný podpriečinok, aby sa neprepísali výsledky z kuzushiji-MNIST.py
-out_dir = Path("outputs/k49")
+out_dir = BASE_DIR / "outputs/k49"
 out_dir.mkdir(parents=True, exist_ok=True)
 
 NUM_CLASSES = 49
