@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-import re
+import json
 from pathlib import Path
+import numpy as np
 import torch
 import torch.nn as nn
-from PIL import Image, ImageOps
+from PIL import Image
+from sklearn.metrics import f1_score
 import torchvision.transforms as transforms
 
 from dataset_preview import show_images
@@ -11,41 +13,45 @@ from dataset_preview import show_images
 
 # Cesty sú od priečinka, v ktorom leží skript, nech sa spúšťa odkiaľkoľvek
 BASE_DIR = Path(__file__).resolve().parent
+KMNIST_DIR = BASE_DIR / "data/KMNIST"
+K49_DIR = BASE_DIR.parent / "49-znakov/data/k49"
 
+# Priečinok s modelom, je v ňom aj min_score.json, lebo prah platí len pre tento model
+MODEL_DIR = BASE_DIR / "models/best_drop_0.2_batch_64_chan_32_augm_bNorm_epoch15"
+WEIGHTS_PATH = MODEL_DIR / "kuzushiji_cnn.pt"
+MIN_SCORE_PATH = MODEL_DIR / "min_score.json"
+
+CLASS_NAMES = ["o", "ki", "su", "tsu", "na", "ha", "ma", "ya", "re", "wo"]
 UNKNOWN = "neznámy"
-CLASSES_10 = ["o", "ki", "su", "tsu", "na", "ha", "ma", "ya", "re", "wo"]
-CLASSES_49 = [
-    "a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko",
-    "sa", "shi", "su", "se", "so", "ta", "chi", "tsu", "te", "to",
-    "na", "ni", "nu", "ne", "no", "ha", "hi", "fu", "he", "ho",
-    "ma", "mi", "mu", "me", "mo", "ya", "yu", "yo",
-    "ra", "ri", "ru", "re", "ro", "wa", "wi", "we", "wo", "n", "iter",
-]
-# Názvy tried podľa toho, koľko výstupov má model
-CLASS_NAMES = {10: CLASSES_10, 11: CLASSES_10 + [UNKNOWN], 49: CLASSES_49}
 OWN_PREFIX = "moj_"  # takto začínajú obrázky z convert_photo.py
 
-# Najnižšie skóre (logit pred softmaxom), pri ktorom sieti ešte veríme. Pod ním je obrázok
-# "neznámy". Pri hodnote 5 sa odmietnu asi 2 % skutočných znakov z validačnej sady.
-# Používa sa iba pri modeloch s 10 triedami a je určené pre model s 96.54 %.
-MIN_SCORE = 5.0
+# Čísla našich 10 znakov v K49 (podľa k49_classmap.csv), tie medzi neznáme nepatria
+K49_KNOWN = [4, 6, 12, 17, 20, 25, 30, 35, 41, 46]
 
 
 class KuzushijiCNN(nn.Module):
-    def __init__(self, num_classes: int, channels: int = 32, batch_norm: bool = True, dropout: bool = True):
-        super().__init__()
-        layers = []
-        for c_in, c_out in ((1, channels), (channels, 2 * channels)):
-            layers.append(nn.Conv2d(c_in, c_out, kernel_size=3, padding=1))
-            if batch_norm:
-                layers.append(nn.BatchNorm2d(c_out))
-            layers += [nn.ReLU(), nn.MaxPool2d(kernel_size=2, stride=2)]  # 28x28 -> 14x14 -> 7x7
-        self.features = nn.Sequential(*layers)
+    """Rovnaká sieť ako v kuzushiji-MNIST.py."""
 
-        layers = [nn.Flatten(), nn.Linear(2 * channels * 7 * 7, 128), nn.ReLU()]
-        if dropout:
-            layers.append(nn.Dropout(p=0.2))  # pri testovaní je vypnutý, hodnota nehrá rolu
-        self.classifier = nn.Sequential(*layers, nn.Linear(128, num_classes))
+    def __init__(self):
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(1, 32, kernel_size=3, padding=1),
+            nn.BatchNorm2d(32),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2, stride=2),  # 28x28 -> 14x14
+
+            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.BatchNorm2d(64),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2, stride=2),  # 14x14 -> 7x7
+        )
+        self.classifier = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(64 * 7 * 7, 128),
+            nn.ReLU(),
+            nn.Dropout(p=0.2),
+            nn.Linear(128, len(CLASS_NAMES)),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.features(x)
@@ -53,50 +59,69 @@ class KuzushijiCNN(nn.Module):
         return x
 
 
-def load_trained_model(weights_path: Path, device: torch.device) -> KuzushijiCNN:
-    """Načíta váhy a podľa nich postaví sieť (počet tried, kanálov, BatchNorm, Dropout)."""
-    state_dict = torch.load(weights_path, map_location=device, weights_only=True)
-    # Dropout nemá váhy, ale posúva číslo poslednej vrstvy z 3 na 4
-    dropout = "classifier.4.weight" in state_dict
-    last_layer = state_dict["classifier.4.weight" if dropout else "classifier.3.weight"]
-    model = KuzushijiCNN(
-        num_classes=last_layer.shape[0],
-        channels=state_dict["features.0.weight"].shape[0],
-        batch_norm="features.1.running_mean" in state_dict,
-        dropout=dropout,
-    ).to(device)
-    model.load_state_dict(state_dict)
-    model.eval()
-    return model
+def predict_batch(model: nn.Module, images: np.ndarray, device: torch.device) -> tuple[np.ndarray, np.ndarray]:
+    """Pre obrázky (N, 28, 28) vráti najvyššie skóre (logit pred softmaxom) a číslo triedy."""
+    x = (torch.from_numpy(images).unsqueeze(1).float() / 255 - 0.5) / 0.5  # ako v preprocess_image
+    scores, classes = [], []
+    with torch.no_grad():
+        for batch in x.split(1000):
+            top = model(batch.to(device)).max(dim=1)
+            scores.append(top.values.cpu())
+            classes.append(top.indices.cpu())
+    return torch.cat(scores).numpy(), torch.cat(classes).numpy()
 
 
-def preprocess_image(image_path: Path, invert_colors: bool = False):
-    img = Image.open(image_path).convert("L")  # prevod na odtiene sivej
-    if invert_colors:
-        img = ImageOps.invert(img)
+def find_min_score(model: nn.Module, device: torch.device) -> None:
+    """
+    Nájde najnižšie skóre, pri ktorom sieti ešte veríme (pod ním je obrázok "neznámy"),
+    a uloží ho do min_score.json k modelu.
 
-    # Zmena veľkosti na 28x28 ako v KMNIST
-    img_resized = img.resize((28, 28), Image.Resampling.BILINEAR)
+    Ako prah vyskúša každé namerané skóre a vyberie to s najvyšším macro F1 (priemer F1
+    cez 10 znakov a triedu "neznámy"). Známe znaky sú z KMNIST test, neznáme z K49 test.
 
+    Spúšťa sa len raz, ručne po natrénovaní nového modelu (trvá asi 1,5 minúty). Výsledok je
+    pri pevnom seede vždy rovnaký, preto ho main() pri bežnom behu iba číta zo súboru.
+    """
+    known_images = np.load(KMNIST_DIR / "kmnist-test-imgs.npz")["arr_0"]
+    known_labels = np.load(KMNIST_DIR / "kmnist-test-labels.npz")["arr_0"]
+    k49_images = np.load(K49_DIR / "k49-test-imgs.npz")["arr_0"]
+    k49_labels = np.load(K49_DIR / "k49-test-labels.npz")["arr_0"]
+    unknown_images = k49_images[~np.isin(k49_labels, K49_KNOWN)]
+
+    # Neznámych rovnako veľa ako známych, lebo F1 závisí od ich pomeru
+    rng = np.random.default_rng(42)
+    unknown_images = rng.choice(unknown_images, len(known_images), replace=False)
+
+    unknown_class = len(CLASS_NAMES)
+    labels = np.concatenate([known_labels, np.full(len(unknown_images), unknown_class)])
+    scores, classes = predict_batch(model, np.concatenate([known_images, unknown_images]), device)
+
+    best_min_score, best_f1 = 0.0, 0.0
+    for min_score in np.unique(scores):
+        predictions = np.where(scores >= min_score, classes, unknown_class)
+        f1 = f1_score(labels, predictions, average="macro")
+        if f1 > best_f1:
+            best_min_score, best_f1 = float(min_score), f1
+
+    result = {"min_score": round(best_min_score, 4), "f1": round(best_f1, 4)}
+    MIN_SCORE_PATH.write_text(json.dumps(result, indent=4), encoding="utf-8")
+    print(f"Uložené do {MIN_SCORE_PATH.name}: {result}")
+
+
+def preprocess_image(image_path: Path) -> torch.Tensor:
     transform = transforms.Compose([
         transforms.ToTensor(),
         transforms.Normalize((0.5,), (0.5,)),
     ])
-    tensor = transform(img_resized).unsqueeze(0)  # tvar (1, 1, 28, 28)
-    return tensor, img_resized
+    img = Image.open(image_path).convert("L")  # prevod na odtiene sivej
+    img = img.resize((28, 28), Image.Resampling.BILINEAR)
+    return transform(img).unsqueeze(0)  # tvar (1, 1, 28, 28)
 
 
-def label_from_name(image_path: Path, class_names: list[str]) -> str | None:
-    """
-    Správna odpoveď podľa názvu súboru: ki.png, moj_ki.png aj moj_ki_2.png -> "ki".
-
-    Znak, ktorý model nepozná (napr. "ke" pri 10 znakoch), a súbor neznamy_1.png -> "neznámy".
-    """
-    match = re.match(r"[a-z]+", image_path.stem.lower().removeprefix(OWN_PREFIX))
-    name = match.group() if match else ""
-    if name in class_names:
-        return name
-    return UNKNOWN if name in CLASSES_49 or name == "neznamy" else None
+def label_from_name(image_path: Path) -> str:
+    """Správna odpoveď podľa názvu súboru: ki.png, moj_ki.png aj moj_ki_2.png -> "ki"."""
+    name = image_path.stem.removeprefix(OWN_PREFIX).split("_")[0]
+    return name if name in CLASS_NAMES else UNKNOWN
 
 
 def print_score(name: str, rows: list[tuple[Path, str, str]]) -> None:
@@ -113,19 +138,13 @@ def print_score(name: str, rows: list[tuple[Path, str, str]]) -> None:
 def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # Ktorý model sa má testovať: nechajte odkomentovaný jeden riadok, ostatné sa zistí samo
-    #weights_path = BASE_DIR / "models/best_drop_0.2_batch_64_chan_32_augm_bNorm_epoch15/kuzushiji_cnn.pt"
-    weights_path = BASE_DIR / "outputs/neznamy/kuzushiji_cnn_neznamy.pt"
-    #weights_path = BASE_DIR.parent / "49-znakov/outputs/k49/kuzushiji49_cnn.pt"
+    model = KuzushijiCNN().to(device)
+    model.load_state_dict(torch.load(WEIGHTS_PATH, map_location=device, weights_only=True))
+    model.eval()
 
-    if not weights_path.exists():
-        raise FileNotFoundError(
-            f"Nenašiel sa súbor s váhami: {weights_path}. Najprv spustite tréningový skript."
-        )
-
-    model = load_trained_model(weights_path, device)
-    class_names = CLASS_NAMES[model.classifier[-1].out_features]
-    print(f"Model: {weights_path.name} ({len(class_names)} tried)")
+    # Iba po natrénovaní nového modelu: raz odkomentujte, spustite a znova zakomentujte
+    # find_min_score(model, device)
+    MIN_SCORE = json.loads(MIN_SCORE_PATH.read_text(encoding="utf-8"))["min_score"]
 
     # Sem doplňte cesty k vlastným obrázkom
     custom_images = [
@@ -145,64 +164,47 @@ def main() -> None:
         BASE_DIR / "data/test/moj_e.png",
         BASE_DIR / "data/test/moj_ku.png",
         BASE_DIR / "data/test/moj_ke.png",
-        BASE_DIR / "data/test/moj_ultimate_test.png"
+        BASE_DIR / "data/test/moj_ultimate_test.png",
     ]
-
-    INVERT_COLORS = False
 
     results = []  # dvojice (obrázok, predpovedaná trieda) pre show_images
     titles = []
     scored = []  # trojice (cesta, správny znak, tip siete)
 
     for img_path in custom_images:
-        if not img_path.exists():
-            print(f"Preskakujem (neexistuje): {img_path}")
-            continue
-
-        x, _ = preprocess_image(img_path, invert_colors=INVERT_COLORS)
-        x = x.to(device)
+        x = preprocess_image(img_path).to(device)
 
         with torch.no_grad():
-            logits = model(x)
-            probs = torch.softmax(logits, dim=1)[0]
-            top_prob, top_idx = torch.max(probs, dim=0)
-
-        pred_label = class_names[top_idx.item()]
-        confidence = top_prob.item() * 100.0
-        # Model s 10 triedami nevie povedať "neznámy", preto pri ňom rozhoduje aj skóre
-        score = logits.max().item()
-        rejected = len(class_names) == 10 and score < MIN_SCORE
-        if rejected:
-            pred_label = UNKNOWN
+            logits = model(x)[0]
+        probs = torch.softmax(logits, dim=0)
+        top_idx = logits.argmax().item()
+        score = logits[top_idx].item()
+        confidence = probs[top_idx].item() * 100
 
         print(f"\nObrázok: {img_path.name}")
-        if rejected:
+        if score < MIN_SCORE:
+            pred_label = UNKNOWN
+            title = f"{img_path.stem}\nPred: {pred_label}"
             print(f"Predpoveď: {pred_label} (skóre {score:.2f} je pod minimom {MIN_SCORE})")
         else:
+            pred_label = CLASS_NAMES[top_idx]
+            title = f"{img_path.stem}\nPred: {pred_label} ({confidence:.1f}%)"
             print(f"Predpoveď: {pred_label} (istota: {confidence:.2f} %, skóre: {score:.2f})")
 
         # Top 3 najpravdepodobnejšie triedy
         top3_probs, top3_indices = torch.topk(probs, k=3)
         for rank, (p, idx) in enumerate(zip(top3_probs, top3_indices), start=1):
-            print(f"  {rank}. {class_names[idx.item()]} – {p.item() * 100:.2f} %")
+            print(f"  {rank}. {CLASS_NAMES[idx.item()]} – {p.item() * 100:.2f} %")
 
-        results.append((x[0], top_idx.item()))
-        titles.append(f"{img_path.stem}\nPred: {pred_label}" + ("" if pred_label == UNKNOWN else f" ({confidence:.1f}%)"))
-
-        true_label = label_from_name(img_path, class_names)
-        if true_label is None:
-            print("  Názov súboru nezačína známym znakom, do úspešnosti sa nepočíta")
-        else:
-            scored.append((img_path, true_label, pred_label))
+        results.append((x[0], top_idx))
+        titles.append(title)
+        scored.append((img_path, label_from_name(img_path), pred_label))
 
     print("\n=== Úspešnosť ===")
     print_score("Vlastné fotky", [row for row in scored if row[0].name.startswith(OWN_PREFIX)])
     print_score("Ostatné obrázky", [row for row in scored if not row[0].name.startswith(OWN_PREFIX)])
 
-    if results:
-        show_images(results, class_names, one_per_class=False, titles=titles, max_cols=8)
-    else:
-        print("Žiadny obrázok zo zoznamu custom_images sa nenašiel.")
+    show_images(results, CLASS_NAMES, one_per_class=False, titles=titles, max_cols=8)
 
 
 if __name__ == "__main__":
