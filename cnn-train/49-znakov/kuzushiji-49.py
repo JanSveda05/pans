@@ -149,10 +149,14 @@ class KuzushijiCNN(nn.Module):
             nn.BatchNorm2d(64),
             nn.ReLU(inplace=True),
             nn.MaxPool2d(2),  # 14x14 -> 7x7
+
+            nn.Conv2d(64, 128, kernel_size=3, padding=1),
+            nn.BatchNorm2d(128),
+            nn.ReLU(inplace=True),
         )
         self.classifier = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(64 * 7 * 7, 128),
+            nn.Linear(128 * 7 * 7, 128),
             nn.ReLU(inplace=True),
             nn.Dropout(0.25),
             nn.Linear(128, num_classes),
