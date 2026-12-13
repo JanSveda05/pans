@@ -83,6 +83,13 @@ def main() -> None:
         BASE_DIR / "data/test/tsu.png",
         BASE_DIR / "data/test/su.png",
         BASE_DIR / "data/test/ya.png",
+        BASE_DIR / "data/test/o.png",
+        BASE_DIR / "data/test/ki.png",
+        BASE_DIR / "data/test/na.png",
+        BASE_DIR / "data/test/ha.png",
+        BASE_DIR / "data/test/ma.png",
+        BASE_DIR / "data/test/re.png",
+        BASE_DIR / "data/test/wo.png",
     ]
 
 
