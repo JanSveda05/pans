@@ -80,7 +80,8 @@ test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
 print(f"Train: {len(train_dataset)} | Val: {len(val_dataset)} | Test: {len(test_dataset)}")
 
 
-#show_images(full_train_dataset, n=10, save_path=out_dir / "sample_chars.png")
+# Ukážka znakov, z každej triedy jeden
+#show_images(full_train_eval, class_names, save_path=out_dir / "sample_chars.png", show=False)
 
 
 # 2. Architektúra CNN

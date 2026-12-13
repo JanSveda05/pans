@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
-import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 from PIL import Image, ImageOps
 import torchvision.transforms as transforms
+
+from dataset_preview import show_images
 
 
 # Cesty sú od priečinka, v ktorom leží skript, nech sa spúšťa odkiaľkoľvek
@@ -80,19 +81,22 @@ def main() -> None:
     # Sem doplňte cesty k vlastným obrázkom
     custom_images = [
         BASE_DIR / "data/test/tsu.png",
-        BASE_DIR / "data/test/sam_nevim_co_to_je.png",
+        BASE_DIR / "data/test/su.png",
         BASE_DIR / "data/test/ya.png",
     ]
 
 
     INVERT_COLORS = False
 
+    results = []  # dvojice (obrázok, predpovedaná trieda) pre show_images
+    titles = []
+
     for img_path in custom_images:
         if not img_path.exists():
             print(f"Preskakujem (neexistuje): {img_path}")
             continue
 
-        x, preview_img = preprocess_image(img_path, invert_colors=INVERT_COLORS)
+        x, _ = preprocess_image(img_path, invert_colors=INVERT_COLORS)
         x = x.to(device)
 
         with torch.no_grad():
@@ -111,12 +115,11 @@ def main() -> None:
         for rank, (p, idx) in enumerate(zip(top3_probs, top3_indices), start=1):
             print(f"  {rank}. {CLASS_NAMES[idx.item()]} – {p.item() * 100:.2f} %")
 
-        plt.figure(figsize=(3, 3))
-        plt.imshow(preview_img, cmap="gray")
-        plt.title(f"Pred: {pred_label} ({confidence:.1f}%)")
-        plt.axis("off")
-        plt.tight_layout()
-        plt.show()
+        results.append((x[0], top_idx.item()))
+        titles.append(f"Pred: {pred_label} ({confidence:.1f}%)")
+
+    if results:
+        show_images(results, CLASS_NAMES, one_per_class=False, titles=titles)
 
 
 if __name__ == "__main__":
