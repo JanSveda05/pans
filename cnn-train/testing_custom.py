@@ -12,21 +12,24 @@ CLASS_NAMES = ["o", "ki", "su", "tsu", "na", "ha", "ma", "ya", "re", "wo"]
 
 
 class KuzushijiCNN(nn.Module):
-    def __init__(self, num_classes: int = NUM_CLASSES):
+    def __init__(self, num_classes: int = NUM_CLASSES, dropout_p: float = 0.2):
         super().__init__()
         self.features = nn.Sequential(
-            nn.Conv2d(in_channels=1, out_channels=16, kernel_size=3, padding=1),
+            nn.Conv2d(in_channels=1, out_channels=32, kernel_size=3, padding=1),
+            nn.BatchNorm2d(32),
             nn.ReLU(),
             nn.MaxPool2d(kernel_size=2, stride=2),  # 28x28 -> 14x14
 
-            nn.Conv2d(in_channels=16, out_channels=32, kernel_size=3, padding=1),
+            nn.Conv2d(in_channels=32, out_channels=64, kernel_size=3, padding=1),
+            nn.BatchNorm2d(64),
             nn.ReLU(),
             nn.MaxPool2d(kernel_size=2, stride=2),  # 14x14 -> 7x7
         )
         self.classifier = nn.Sequential(
             nn.Flatten(),
-            nn.Linear(32 * 7 * 7, 128),
+            nn.Linear(64 * 7 * 7, 128),
             nn.ReLU(),
+            nn.Dropout(p=dropout_p),
             nn.Linear(128, num_classes),
         )
 
@@ -37,8 +40,8 @@ class KuzushijiCNN(nn.Module):
 
 
 def load_trained_model(weights_path: Path, device: torch.device) -> KuzushijiCNN:
-    model = KuzushijiCNN(num_classes=NUM_CLASSES).to(device)
-    state_dict = torch.load(weights_path, map_location=device)
+    model = KuzushijiCNN(num_classes=NUM_CLASSES, dropout_p=0.2).to(device)
+    state_dict = torch.load(weights_path, map_location=device, weights_only=True)
     model.load_state_dict(state_dict)
     model.eval()
     return model
@@ -62,11 +65,11 @@ def preprocess_image(image_path: Path, invert_colors: bool = False):
 
 def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    weights_path = Path("models/test/kuzushiji_cnn.pt")
+    weights_path = Path("models/best_drop_0.2_batch_64_chan_32_augm_bNorm_epoch15/kuzushiji_cnn.pt")
 
     if not weights_path.exists():
         raise FileNotFoundError(
-            f"Nenašiel sa súbor s váhami: {weights_path}. Najprv spustite cnn.py."
+            f"Nenašiel sa súbor s váhami: {weights_path}. Najprv spustite tréningový skript."
         )
 
     model = load_trained_model(weights_path, device)
@@ -75,10 +78,10 @@ def main() -> None:
     custom_images = [
         Path("data/test/tsu.png"),
         Path("data/test/sam_nevim_co_to_je.png"),
-        Path("data/test/ya.png")         
+        Path("data/test/ya.png"),
     ]
 
-    # Nastavte True, ak máte tmavý znak na bielom pozadí (napr. kresba v Skicári)
+
     INVERT_COLORS = False
 
     for img_path in custom_images:
