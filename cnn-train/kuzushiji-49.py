@@ -1,6 +1,16 @@
+# -*- coding: utf-8 -*-
+import copy
+import random
 from pathlib import Path
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from sklearn.metrics import (
+    ConfusionMatrixDisplay,
+    accuracy_score,
+    balanced_accuracy_score,
+    confusion_matrix,
+)
 from sklearn.model_selection import train_test_split
 
 from PIL import Image
@@ -8,8 +18,36 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
 import torch.nn as nn
+import torch.optim as optim
+
+
+def set_seed(seed: int = 42) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+set_seed(42)
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print(f"Používané zariadenie: {device}")
 
 data_dir = Path("data/k49")
+
+# Vlastný podpriečinok, aby sa neprepísali výsledky z kuzushiji-MNIST.py
+out_dir = Path("outputs/k49")
+out_dir.mkdir(parents=True, exist_ok=True)
+
+NUM_CLASSES = 49
+
+# Poradie podľa k49_classmap.csv, posledná trieda je opakovacia značka (ゝ)
+class_names = [
+    "a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko",
+    "sa", "shi", "su", "se", "so", "ta", "chi", "tsu", "te", "to",
+    "na", "ni", "nu", "ne", "no", "ha", "hi", "fu", "he", "ho",
+    "ma", "mi", "mu", "me", "mo", "ya", "yu", "yo",
+    "ra", "ri", "ru", "re", "ro", "wa", "wi", "we", "wo", "n", "iter",
+]
 
 X_train_full = np.load(data_dir / "k49-train-imgs.npz")["arr_0"]
 y_train_full = np.load(data_dir / "k49-train-labels.npz")["arr_0"]
@@ -97,7 +135,7 @@ print("Batch images shape:", xb.shape, "dtype:", xb.dtype)
 print("Batch labels shape:", yb.shape, "min/max:", yb.min().item(), yb.max().item())
 
 class KuzushijiCNN(nn.Module):
-    def __init__(self, num_classes: int = 49):
+    def __init__(self, num_classes: int = NUM_CLASSES):
         super().__init__()
         self.features = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, padding=1),
@@ -121,3 +159,140 @@ class KuzushijiCNN(nn.Module):
     def forward(self, x):
         x = self.features(x)
         return self.classifier(x)
+
+
+def train_epoch(model, dataloader, criterion, optimizer, dev):
+    model.train()
+    running_loss, correct, total = 0.0, 0, 0
+
+    for images, labels in dataloader:
+        images, labels = images.to(dev), labels.to(dev)
+
+        optimizer.zero_grad()
+        outputs = model(images)
+        loss = criterion(outputs, labels)
+        loss.backward()
+        optimizer.step()
+
+        running_loss += loss.item() * images.size(0)
+        preds = torch.argmax(outputs, dim=1)
+        total += labels.size(0)
+        correct += (preds == labels).sum().item()
+
+    return running_loss / len(dataloader.dataset), 100.0 * correct / total
+
+
+def evaluate(model, dataloader, criterion, dev):
+    model.eval()
+    running_loss = 0.0
+    y_true, y_pred = [], []
+
+    with torch.no_grad():
+        for images, labels in dataloader:
+            images, labels = images.to(dev), labels.to(dev)
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+
+            running_loss += loss.item() * images.size(0)
+            preds = torch.argmax(outputs, dim=1)
+
+            y_true.extend(labels.cpu().numpy())
+            y_pred.extend(preds.cpu().numpy())
+
+    eval_loss = running_loss / len(dataloader.dataset)
+    eval_acc = 100.0 * accuracy_score(y_true, y_pred)
+    return eval_loss, eval_acc, np.array(y_true), np.array(y_pred)
+
+
+def run_training(model, train_dl, val_dl, dev, epochs: int = 10, lr: float = 1e-3):
+    criterion = nn.CrossEntropyLoss()
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+    history = {"train_loss": [], "val_loss": [], "train_acc": [], "val_acc": []}
+
+    best_val_loss = float("inf")
+    best_weights = copy.deepcopy(model.state_dict())
+
+    for epoch in range(epochs):
+        tr_loss, tr_acc = train_epoch(model, train_dl, criterion, optimizer, dev)
+        va_loss, va_acc, _, _ = evaluate(model, val_dl, criterion, dev)
+
+        history["train_loss"].append(tr_loss)
+        history["val_loss"].append(va_loss)
+        history["train_acc"].append(tr_acc)
+        history["val_acc"].append(va_acc)
+
+        if va_loss < best_val_loss:
+            best_val_loss = va_loss
+            best_weights = copy.deepcopy(model.state_dict())
+
+        print(
+            f"Epocha [{epoch + 1}/{epochs}] | "
+            f"Train Loss: {tr_loss:.4f}, Train Acc: {tr_acc:.2f}% | "
+            f"Val Loss: {va_loss:.4f}, Val Acc: {va_acc:.2f}%"
+        )
+
+    model.load_state_dict(best_weights)
+    return history
+
+
+EPOCHS = 15
+cnn_model = KuzushijiCNN(num_classes=NUM_CLASSES).to(device)
+history = run_training(cnn_model, train_loader, val_loader, device, epochs=EPOCHS, lr=1e-3)
+
+# Graf priebehu učenia
+epochs_range = range(1, EPOCHS + 1)
+plt.figure(figsize=(12, 4))
+
+plt.subplot(1, 2, 1)
+plt.plot(epochs_range, history["train_loss"], "-o", label="Train Loss")
+plt.plot(epochs_range, history["val_loss"], "-o", label="Val Loss")
+plt.title("Priebeh stratovej funkcie (Loss)")
+plt.xlabel("Epocha")
+plt.ylabel("Loss")
+plt.legend()
+plt.grid(True)
+
+plt.subplot(1, 2, 2)
+plt.plot(epochs_range, history["train_acc"], "-o", label="Train Acc")
+plt.plot(epochs_range, history["val_acc"], "-o", label="Val Acc")
+plt.title("Priebeh presnosti (Accuracy %)")
+plt.xlabel("Epocha")
+plt.ylabel("Presnosť (%)")
+plt.legend()
+plt.grid(True)
+
+plt.tight_layout()
+history_path = out_dir / "training_history.png"
+plt.savefig(history_path, dpi=200)
+plt.close()
+
+# Testovanie, Confusion Matrix a uloženie modelu
+criterion = nn.CrossEntropyLoss()
+test_loss, test_acc, y_true, y_pred = evaluate(cnn_model, test_loader, criterion, device)
+# Priemer presností jednotlivých tried: vzácne znaky majú rovnakú váhu ako časté
+test_bal_acc = 100.0 * balanced_accuracy_score(y_true, y_pred)
+print("\n=== Testovacia sada ===")
+print(f"Test Loss:         {test_loss:.4f}")
+print(f"Test Accuracy:     {test_acc:.2f} %")
+print(f"Balanced Accuracy: {test_bal_acc:.2f} %")
+
+# Normalizované po riadkoch, lebo triedy nemajú rovnaký počet obrázkov
+cm = confusion_matrix(y_true, y_pred, labels=np.arange(NUM_CLASSES), normalize="true")
+fig, ax = plt.subplots(figsize=(14, 13))
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+disp.plot(ax=ax, cmap="Blues", xticks_rotation=90, colorbar=False, include_values=False)
+ax.set_title(
+    f"Kuzushiji-49 CNN – Confusion Matrix (Acc: {test_acc:.2f} %, Balanced: {test_bal_acc:.2f} %)"
+)
+plt.tight_layout()
+cm_path = out_dir / "confusion_matrix.png"
+plt.savefig(cm_path, dpi=200)
+plt.close()
+
+model_path = out_dir / "kuzushiji49_cnn.pt"
+torch.save(cnn_model.state_dict(), model_path)
+
+print("\nUložené súbory:")
+print(f"- Graf učenia:      {history_path}")
+print(f"- Confusion Matrix: {cm_path}")
+print(f"- Váhy modelu:      {model_path}")
