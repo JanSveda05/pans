@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import re
 from pathlib import Path
 import torch
 import torch.nn as nn
@@ -13,6 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 NUM_CLASSES = 10
 CLASS_NAMES = ["o", "ki", "su", "tsu", "na", "ha", "ma", "ya", "re", "wo"]
+OWN_PREFIX = "moj_"  # takto začínajú obrázky z convert_photo.py
 
 
 class KuzushijiCNN(nn.Module):
@@ -67,6 +69,23 @@ def preprocess_image(image_path: Path, invert_colors: bool = False):
     return tensor, img_resized
 
 
+def label_from_name(image_path: Path) -> str | None:
+    """Správny znak podľa názvu súboru: ki.png, moj_ki.png aj moj_ki_2.png -> "ki"."""
+    match = re.match(r"[a-z]+", image_path.stem.lower().removeprefix(OWN_PREFIX))
+    return match.group() if match and match.group() in CLASS_NAMES else None
+
+
+def print_score(name: str, rows: list[tuple[Path, str, str]]) -> None:
+    """Vypíše úspešnosť a zoznam omylov; rows = (cesta, správny znak, tip siete)."""
+    if not rows:
+        return
+    wrong = [row for row in rows if row[1] != row[2]]
+    correct = len(rows) - len(wrong)
+    print(f"{name}: {correct}/{len(rows)} správne ({100 * correct / len(rows):.1f} %)")
+    for path, true_label, pred_label in wrong:
+        print(f"  - {path.name}: správne {true_label}, sieť povedala {pred_label}")
+
+
 def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     weights_path = BASE_DIR / "models/best_drop_0.2_batch_64_chan_32_augm_bNorm_epoch15/kuzushiji_cnn.pt"
@@ -78,31 +97,19 @@ def main() -> None:
 
     model = load_trained_model(weights_path, device)
 
-    # Sem doplňte cesty k vlastným obrázkom
-    custom_images = [
-        BASE_DIR / "data/test/tsu.png",
-        BASE_DIR / "data/test/su.png",
-        BASE_DIR / "data/test/ya.png",
-        BASE_DIR / "data/test/o.png",
-        BASE_DIR / "data/test/ki.png",
-        BASE_DIR / "data/test/na.png",
-        BASE_DIR / "data/test/ha.png",
-        BASE_DIR / "data/test/ma.png",
-        BASE_DIR / "data/test/re.png",
-        BASE_DIR / "data/test/wo.png",
-    ]
-
+    # Načíta všetky obrázky z data/test, vlastné fotky (moj_...) ako posledné
+    custom_images = sorted(
+        (BASE_DIR / "data/test").glob("*.png"),
+        key=lambda path: (path.name.startswith(OWN_PREFIX), path.name),
+    )
 
     INVERT_COLORS = False
 
     results = []  # dvojice (obrázok, predpovedaná trieda) pre show_images
     titles = []
+    scored = []  # trojice (cesta, správny znak, tip siete)
 
     for img_path in custom_images:
-        if not img_path.exists():
-            print(f"Preskakujem (neexistuje): {img_path}")
-            continue
-
         x, _ = preprocess_image(img_path, invert_colors=INVERT_COLORS)
         x = x.to(device)
 
@@ -114,7 +121,7 @@ def main() -> None:
         pred_label = CLASS_NAMES[top_idx.item()]
         confidence = top_prob.item() * 100.0
 
-        print(f"\nObrázok: {img_path}")
+        print(f"\nObrázok: {img_path.name}")
         print(f"Predpoveď: {pred_label} (istota: {confidence:.2f} %)")
 
         # Top 3 najpravdepodobnejšie triedy
@@ -123,10 +130,22 @@ def main() -> None:
             print(f"  {rank}. {CLASS_NAMES[idx.item()]} – {p.item() * 100:.2f} %")
 
         results.append((x[0], top_idx.item()))
-        titles.append(f"Pred: {pred_label} ({confidence:.1f}%)")
+        titles.append(f"{img_path.stem}\nPred: {pred_label} ({confidence:.1f}%)")
+
+        true_label = label_from_name(img_path)
+        if true_label is None:
+            print("  Názov súboru nezačína známym znakom, do úspešnosti sa nepočíta")
+        else:
+            scored.append((img_path, true_label, pred_label))
+
+    print("\n=== Úspešnosť ===")
+    print_score("Vlastné fotky", [row for row in scored if row[0].name.startswith(OWN_PREFIX)])
+    print_score("Ostatné obrázky", [row for row in scored if not row[0].name.startswith(OWN_PREFIX)])
 
     if results:
-        show_images(results, CLASS_NAMES, one_per_class=False, titles=titles)
+        show_images(results, CLASS_NAMES, one_per_class=False, titles=titles, max_cols=8)
+    else:
+        print("V data/test nie sú žiadne obrázky PNG.")
 
 
 if __name__ == "__main__":

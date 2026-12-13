@@ -49,7 +49,9 @@ def show_images(
     total = len(indices)
     cols = min(total, max_cols)
     rows = (total + cols - 1) // cols
-    plt.figure(figsize=(2.6 * cols, 2.8 * rows))
+    width, height = 2.6 * cols, 2.8 * rows
+    scale = min(1, 16 / width, 9 / height)  # aby sa okno zmestilo na obrazovku
+    plt.figure(figsize=(width * scale, height * scale))
 
     for i, idx in enumerate(indices):
         x, y = dataset[idx]
