@@ -97,11 +97,27 @@ def main() -> None:
 
     model = load_trained_model(weights_path, device)
 
-    # Načíta všetky obrázky z data/test, vlastné fotky (moj_...) ako posledné
-    custom_images = sorted(
-        (BASE_DIR / "data/test").glob("*.png"),
-        key=lambda path: (path.name.startswith(OWN_PREFIX), path.name),
-    )
+    # Sem doplňte cesty k vlastným obrázkom
+    custom_images = [
+        #BASE_DIR / "data/test/tsu.png",
+        #BASE_DIR / "data/test/su.png",
+        #BASE_DIR / "data/test/ya.png",
+        #BASE_DIR / "data/test/o.png",
+        #BASE_DIR / "data/test/ki.png",
+        #BASE_DIR / "data/test/na.png",
+        #BASE_DIR / "data/test/ha.png",
+        #BASE_DIR / "data/test/ma.png",
+        #BASE_DIR / "data/test/re.png",
+        #BASE_DIR / "data/test/wo.png",
+        #BASE_DIR / "data/test/moj_ki.png",
+        #BASE_DIR / "data/test/moj_su.png",
+        #BASE_DIR / "data/test/moj_tsu.png",
+        BASE_DIR / "data/test/moj_e.png",
+        BASE_DIR / "data/test/moj_ku.png",
+        BASE_DIR / "data/test/moj_ke.png",
+        
+
+    ]
 
     INVERT_COLORS = False
 
@@ -110,6 +126,10 @@ def main() -> None:
     scored = []  # trojice (cesta, správny znak, tip siete)
 
     for img_path in custom_images:
+        if not img_path.exists():
+            print(f"Preskakujem (neexistuje): {img_path}")
+            continue
+
         x, _ = preprocess_image(img_path, invert_colors=INVERT_COLORS)
         x = x.to(device)
 
@@ -145,7 +165,7 @@ def main() -> None:
     if results:
         show_images(results, CLASS_NAMES, one_per_class=False, titles=titles, max_cols=8)
     else:
-        print("V data/test nie sú žiadne obrázky PNG.")
+        print("Žiadny obrázok zo zoznamu custom_images sa nenašiel.")
 
 
 if __name__ == "__main__":

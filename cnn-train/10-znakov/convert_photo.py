@@ -6,7 +6,7 @@ Použitie:
     1. fotky (jeden znak na fotku) vložte do data/foto/ a pomenujte ich podľa znaku,
        napr. ki.jpg, ki_2.jpg (podľa názvu sa počíta úspešnosť)
     2. spustite tento skript, výsledky uloží do data/test/ ako moj_<názov fotky>.png
-    3. spustite testing_custom.py, načíta si ich sám
+    3. vypísané riadky doplňte do custom_images v testing_custom.py a spustite ho
 """
 from pathlib import Path
 import numpy as np
@@ -128,10 +128,9 @@ def main() -> None:
         names.append(save_path.name)
 
     if results:
-        print(f"Uložené do {test_dir}:")
+        print("\nDoplňte do custom_images v testing_custom.py (ak tam ešte nie sú):")
         for name in names:
-            print(f"  {name}")
-        print("Teraz spustite testing_custom.py")
+            print(f'        BASE_DIR / "data/test/{name}",')
         show_images(results, class_names=[], one_per_class=False, titles=names)
 
 
