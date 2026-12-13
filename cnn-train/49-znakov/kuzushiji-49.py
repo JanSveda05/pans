@@ -241,7 +241,7 @@ def run_training(model, train_dl, val_dl, dev, epochs: int = 10, lr: float = 1e-
     return history
 
 
-EPOCHS = 15
+EPOCHS = 1
 cnn_model = KuzushijiCNN(num_classes=NUM_CLASSES).to(device)
 history = run_training(cnn_model, train_loader, val_loader, device, epochs=EPOCHS, lr=1e-3)
 
@@ -273,32 +273,89 @@ plt.savefig(history_path, dpi=200)
 plt.close()
 
 # Testovanie, Confusion Matrix a uloženie modelu
+# Testovanie, Confusion Matrix a uloženie modelu
 criterion = nn.CrossEntropyLoss()
-test_loss, test_acc, y_true, y_pred = evaluate(cnn_model, test_loader, criterion, device)
-# Priemer presností jednotlivých tried: vzácne znaky majú rovnakú váhu ako časté
+test_loss, test_acc, y_true, y_pred = evaluate(
+    cnn_model, test_loader, criterion, device
+)
 test_bal_acc = 100.0 * balanced_accuracy_score(y_true, y_pred)
+
 print("\n=== Testovacia sada ===")
 print(f"Test Loss:         {test_loss:.4f}")
 print(f"Test Accuracy:     {test_acc:.2f} %")
 print(f"Balanced Accuracy: {test_bal_acc:.2f} %")
 
 # Normalizované po riadkoch, lebo triedy nemajú rovnaký počet obrázkov
-cm = confusion_matrix(y_true, y_pred, labels=np.arange(NUM_CLASSES), normalize="true")
+cm = confusion_matrix(
+    y_true, y_pred, labels=np.arange(NUM_CLASSES), normalize="true"
+)
+cm_counts = confusion_matrix(y_true, y_pred, labels=np.arange(NUM_CLASSES))
+
+# 1. Prehľadná matica 49x49 bez čísel
 fig, ax = plt.subplots(figsize=(14, 13))
 disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
-disp.plot(ax=ax, cmap="Blues", xticks_rotation=90, colorbar=False, include_values=False)
+disp.plot(
+    ax=ax, cmap="Blues", xticks_rotation=90, colorbar=False, include_values=False
+)
 ax.set_title(
-    f"Kuzushiji-49 CNN – Confusion Matrix (Acc: {test_acc:.2f} %, Balanced: {test_bal_acc:.2f} %)"
+    f"Kuzushiji-49 CNN – Confusion Matrix (Acc: {test_acc:.2f} %, Balanced:"
+    f" {test_bal_acc:.2f} %)"
 )
 plt.tight_layout()
 cm_path = out_dir / "confusion_matrix.png"
 plt.savefig(cm_path, dpi=200)
-plt.close()
+plt.close(fig)
 
-model_path = out_dir / "kuzushiji49_cnn.pt"
-torch.save(cnn_model.state_dict(), model_path)
+# 2. Veľká matica 49x49 priamo cez imshow (čísla len pre hodnoty >= 0.05)
+fig_num, ax_num = plt.subplots(figsize=(28, 28))
+im = ax_num.imshow(cm, cmap="Blues", vmin=0.0, vmax=1.0, aspect="equal")
 
-print("\nUložené súbory:")
-print(f"- Graf učenia:      {history_path}")
-print(f"- Confusion Matrix: {cm_path}")
-print(f"- Váhy modelu:      {model_path}")
+ax_num.set_xticks(np.arange(NUM_CLASSES))
+ax_num.set_yticks(np.arange(NUM_CLASSES))
+ax_num.set_xticklabels(class_names, rotation=90, fontsize=9)
+ax_num.set_yticklabels(class_names, fontsize=9)
+ax_num.set_xlabel("Predicted label", fontsize=12)
+ax_num.set_ylabel("True label", fontsize=12)
+ax_num.set_title(
+    f"Kuzushiji-49 CNN – Normalizovaná matica (hodnoty >= 0.05)",
+    fontsize=14,
+    pad=14,
+)
+
+for i in range(NUM_CLASSES):
+  for j in range(NUM_CLASSES):
+    val = cm[i, j]
+    if val >= 0.05:
+      ax_num.text(
+          j,
+          i,
+          f"{val:.2f}",
+          ha="center",
+          va="center",
+          fontsize=6,
+          color="white" if val > 0.5 else "black",
+      )
+
+plt.colorbar(im, ax=ax_num, fraction=0.035, pad=0.02)
+plt.tight_layout()
+cm_num_path = out_dir / "confusion_matrix_numbers.png"
+plt.savefig(cm_num_path, dpi=200)
+plt.close(fig_num)
+
+# 3. Najčastejšie zámeny v absolútnych počtoch (čitateľné presné čísla)
+cm_errors = cm_counts.copy()
+np.fill_diagonal(cm_errors, 0)
+top_indices = np.argsort(cm_errors.ravel())[::-1][:15]
+
+print("\n=== Top 15 najčastejších zámen (skutočný -> predikovaný) ===")
+for flat_idx in top_indices:
+  r, c = divmod(int(flat_idx), NUM_CLASSES)
+  count = int(cm_errors[r, c])
+  if count == 0:
+    break
+  row_total = int(cm_counts[r].sum())
+  pct = 100.0 * count / row_total if row_total > 0 else 0.0
+  print(
+      f"{class_names[r]:>4s} -> {class_names[c]:<4s} : {count:3d}x ({pct:5.2f}%"
+      " z triedy)"
+  )
