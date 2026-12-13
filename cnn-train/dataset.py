@@ -2,7 +2,7 @@
 from pathlib import Path
 import torchvision
 import torchvision.transforms as transforms
-from data.dataset_preview import show_images
+from dataset_preview import show_images
 
 
 def main() -> None:
