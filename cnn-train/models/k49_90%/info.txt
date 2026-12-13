@@ -1,0 +1,31 @@
+Architektúra siete (KuzushijiCNN):
+
+    Konvolučné bloky: 2 bloky (1 -> 32 -> 64 kanálov, kernel_size=3, padding=1, BatchNorm2d, ReLU, MaxPool2d(2))
+
+    Skrytá lineárna vrstva: Linear(64 * 7 * 7, 128) (128 neurónov)
+
+    Dropout: 0.25
+
+    Výstupná vrstva: Linear(128, 49)
+
+Tréning a optimalizácia:
+
+    Počet epoch (EPOCHS): 15
+
+    Optimalizátor a learning rate: Adam, lr=1e-3 (0.001)
+
+    Loss funkcia: CrossEntropyLoss() (bez váh tried)
+
+    Výber najlepšieho modelu: podľa najnižšieho val_loss
+
+Dávky a augmentácia (train_transform):
+
+    BATCH_SIZE: 128
+
+    RandomAffine: degrees=10, translate=(0.08, 0.08), scale=(0.9, 1.1)
+
+Referenčný výsledok tohto nastavenia:
+
+    Test Accuracy: 90.72 %
+
+    Balanced Accuracy: 89.69 %
