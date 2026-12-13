@@ -19,7 +19,8 @@ def main() -> None:
         root=data_dir, train=True, download=False, transform=transform
     )
 
-    show_images(train_dataset, train_dataset.classes, n=100, save_path=out_dir / "sample_chars.png")
+    show_images(train_dataset, train_dataset.classes, n=10, one_per_class=True, max_cols=5, shuffle=True,
+                save_path=out_dir / "sample_chars.png")
 
 
 if __name__ == "__main__":

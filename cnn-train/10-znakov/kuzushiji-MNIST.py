@@ -238,6 +238,20 @@ plt.savefig(cm_path, dpi=200)
 #plt.show()
 plt.close()
 
+# Najčastejšie zámeny (mimo diagonály, tá obsahuje správne odpovede)
+cm_errors = cm.copy()
+np.fill_diagonal(cm_errors, 0)
+top_indices = np.argsort(cm_errors.ravel())[::-1][:5]
+
+print("\n=== Top 5 najčastejších zámen (skutočný -> predikovaný) ===")
+for flat_idx in top_indices:
+    r, c = divmod(int(flat_idx), NUM_CLASSES)
+    count = cm_errors[r, c]
+    if count == 0:
+        break
+    pct = 100.0 * count / cm[r].sum()
+    print(f"{class_names[r]:>4s} -> {class_names[c]:<4s} : {count:3d}x ({pct:5.2f}% z triedy)")
+
 model_path = out_dir / "kuzushiji_cnn.pt"
 torch.save(cnn_model.state_dict(), model_path)
 

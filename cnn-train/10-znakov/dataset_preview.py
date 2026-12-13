@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import random
 from pathlib import Path
 import matplotlib.pyplot as plt
 
@@ -12,6 +13,7 @@ def show_images(
     titles: list[str] | None = None,
     max_cols: int = 5,
     show: bool = True,
+    shuffle: bool = False,
 ) -> None:
     """
     Nakreslí obrázky do mriežky v jednom okne.
@@ -24,12 +26,16 @@ def show_images(
     titles        - vlastné nadpisy, jeden pre každý obrázok (None = názov triedy a index)
     max_cols      - najviac obrázkov v jednom riadku
     show          - False = neotvárať okno, iba uložiť (okno zastaví skript, kým ho nezavrieš)
+    shuffle       - True = pri každom spustení iné náhodné obrázky, False = vždy tie isté
     """
     num_classes = len(class_names)
+    order = list(range(len(dataset)))
+    if shuffle:
+        random.shuffle(order)
 
     if one_per_class:
         found: dict[int, int] = {}
-        for idx in range(len(dataset)):
+        for idx in order:
             _, label = dataset[idx]
             cls_idx = int(label)
             if cls_idx not in found:
@@ -43,8 +49,7 @@ def show_images(
             ordered_classes = ordered_classes[:n]
         indices = [found[c] for c in ordered_classes]
     else:
-        count = len(dataset) if n is None else min(n, len(dataset))
-        indices = list(range(count))
+        indices = order[:n]  # n = None znamená všetky
 
     total = len(indices)
     cols = min(total, max_cols)
