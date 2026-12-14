@@ -1,31 +1,29 @@
-# -*- coding: utf-8 -*-
-import random
-from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
-import torch
-import torch.nn as nn
-import torch.optim as optim
-import torchvision
-import torchvision.transforms as transforms
-from torch.utils.data import DataLoader, Subset
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, confusion_matrix, ConfusionMatrixDisplay
+import random                                                                                               # Random pre reproducibilitu
+import copy                                                                                                 # Copy pre kopírovanie váh modelu
+from pathlib import Path                                                                                    # Práca s cestami k súborom
+import numpy as np                                                                                          # NumPy pre numerické operácie                                                                
+import matplotlib.pyplot as plt                                                                             # Matplotlib pre vizualizáciu grafov a matíc
+import torch                                                                                                # PyTorch pre tvorbu a trénovanie modelov
+import torch.nn as nn                                                                                       # PyTorch neurónové siete                   
+import torch.optim as optim                                                                                 # PyTorch optimalizátory
+import torchvision                                                                                          # PyTorch vision pre prácu s obrazovými dátami
+import torchvision.transforms as transforms                                                                 # PyTorch transforms pre predspracovanie obrazov
+from torch.utils.data import DataLoader, Subset                                                             # PyTorch DataLoader a Subset pre prácu s datasetmi
+from sklearn.model_selection import train_test_split                                                        # Sklearn pre rozdelenie datasetu na trénovaciu a validačnú množinu
+from sklearn.metrics import accuracy_score, confusion_matrix, ConfusionMatrixDisplay                        # Sklearn pre vyhodnotenie modelu a vizualizáciu Confusion Matrix
 
-import copy
-import random
+from dataset_preview import show_images                                                                     # Vlastná funkcia na zobrazenie obrázkov z datasetu
 
-from dataset_preview import show_images
-
-
+# Nastavenie seed pre pravidelné výsledky
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
 
-
 set_seed(42)
+
+# Nastavenie zariadenia (GPU ak je dostupná, inak CPU)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Používané zariadenie: {device}")
 
@@ -37,9 +35,9 @@ out_dir.mkdir(parents=True, exist_ok=True)
 # 1. Dáta: Kuzushiji-MNIST (28x28, grayscale, 10 tried)
 BATCH_SIZE = 64
 NUM_CLASSES = 10
-
+# Triedy znakov (v poradí podľa labelov 0-9)
 class_names = ["o", "ki", "su", "tsu", "na", "ha", "ma", "ya", "re", "wo"]
-
+# Transformácie dát: augmentácia pre trénovaciu množinu, normalizácia pre všetky
 train_transform = transforms.Compose([
     transforms.RandomAffine(
         degrees=8,
@@ -49,12 +47,12 @@ train_transform = transforms.Compose([
     transforms.ToTensor(),
     transforms.Normalize((0.5,), (0.5,)),
 ])
-
+# Transformácie pre validačnú a testovaciu množinu (len normalizácia)
 eval_transform = transforms.Compose([
     transforms.ToTensor(),
     transforms.Normalize((0.5,), (0.5,)),
 ])
-
+# Načítanie datasetu a rozdelenie na trénovaciu, validačnú a testovaciu množinu
 full_train_aug = torchvision.datasets.KMNIST(
     root=BASE_DIR / "data", train=True, download=False, transform=train_transform
 )
@@ -64,49 +62,51 @@ full_train_eval = torchvision.datasets.KMNIST(
 test_dataset = torchvision.datasets.KMNIST(
     root=BASE_DIR / "data", train=False, download=False, transform=eval_transform
 )
-
+# Rozdelenie trénovacej množiny na trénovaciu a validačnú (80%/20%)
 indices = np.arange(len(full_train_eval))
 train_idx, val_idx = train_test_split(
     indices, test_size=0.2, random_state=42, stratify=full_train_eval.targets.numpy()
 )
-
+# Podmnožiny pre DataLoader
 train_dataset = Subset(full_train_aug, train_idx)
 val_dataset = Subset(full_train_eval, val_idx)
 
+# DataLoadery pre trénovanie, validáciu a testovanie
 train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
 val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)
 test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
-
+# Zobrazenie veľkosti datasetov
 print(f"Train: {len(train_dataset)} | Val: {len(val_dataset)} | Test: {len(test_dataset)}")
-
-
-# Ukážka znakov, z každej triedy jeden
+# Ukážka znakov
 #show_images(full_train_eval, class_names, save_path=out_dir / "sample_chars.png", show=False)
-
 
 # 2. Architektúra CNN
 class KuzushijiCNN(nn.Module):
     def __init__(self, num_classes: int = NUM_CLASSES, dropout_p: float = 0.3):
+        # Initializácia vrstiev CNN
         super().__init__()
+        # Prejde cez vrstvy a hlada ukazateľné znaky
         self.features = nn.Sequential(
-            nn.Conv2d(in_channels=1, out_channels=32, kernel_size=3, padding=1),
-            nn.BatchNorm2d(32),
-            nn.ReLU(),
-            nn.MaxPool2d(kernel_size=2, stride=2),  # 28x28 -> 14x14
+            nn.Conv2d(in_channels=1, out_channels=32, kernel_size=3, padding=1),    # 28x28 -> 28x28
+            nn.BatchNorm2d(32),                                                     #32 kanálov, normalizácia
+            nn.ReLU(),                                                              # ReLU aktivácia max(0, x)
+            nn.MaxPool2d(kernel_size=2, stride=2),  # 28x28 -> 14x14                # Pooling zmenší rozmer obrazu na polovicu
 
-            nn.Conv2d(in_channels=32, out_channels=64, kernel_size=3, padding=1),
-            nn.BatchNorm2d(64),
-            nn.ReLU(),
-            nn.MaxPool2d(kernel_size=2, stride=2),  # 14x14 -> 7x7
+            nn.Conv2d(in_channels=32, out_channels=64, kernel_size=3, padding=1),   # 14x14 -> 14x14
+            nn.BatchNorm2d(64),                                                     #64 kanálov, normalizácia
+            nn.ReLU(),                                                              # ReLU aktivácia max(0, x)
+            nn.MaxPool2d(kernel_size=2, stride=2),  # 14x14 -> 7x7                  # Pooling zmenší rozmer obrazu na polovicu
         )
+        # Klasifikátor: plne prepojené vrstvy
         self.classifier = nn.Sequential(
-            nn.Flatten(),
-            nn.Linear(64 * 7 * 7, 128),
-            nn.ReLU(),
-            nn.Dropout(p = dropout_p),
-            nn.Linear(128, num_classes),
+            nn.Flatten(),                                                           # Zploštenie výstupu z konvolučných vrstiev na 1D vektor
+            nn.Linear(64 * 7 * 7, 128),                                             # Plne prepojená vrstva z 64*7*7 na 128 neurónov
+            nn.ReLU(),                                                              # ReLU aktivácia max(0, x)  
+            nn.Dropout(p = dropout_p),                                              # Dropout pre regularizáciu a zníženie overfittingu
+            nn.Linear(128, num_classes),                                            # Plne prepojená vrstva z 128 neurónov na počet tried (10)
         )
 
+    # Definícia doprednej metódy (forward pass) pre model
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.features(x)
         x = self.classifier(x)
@@ -118,28 +118,34 @@ def train_epoch(model, dataloader, criterion, optimizer, dev):
     model.train()
     running_loss, correct, total = 0.0, 0, 0
 
+    # Trénovanie modelu na jednej epoche
     for images, labels in dataloader:
         images, labels = images.to(dev), labels.to(dev)
-
+        # zero_grad vymaže gradienty z predchádzajúcej iterácie, aby sa zabránilo ich akumulácii
         optimizer.zero_grad()
         outputs = model(images)
         loss = criterion(outputs, labels)
+        # Backpropagation: výpočet gradientov a aktualizácia váh modelu
         loss.backward()
+        # Aktualizácia váh modelu na základe vypočítaných gradientov
         optimizer.step()
 
         running_loss += loss.item() * images.size(0)
+        # Predikcie: vyberie index s najvyššou pravdepodobnosťou pre každý obrázok
         preds = torch.argmax(outputs, dim=1)
         total += labels.size(0)
         correct += (preds == labels).sum().item()
 
+    # Vráti priemernú stratu a presnosť modelu na trénovacej množine
     return running_loss / len(dataloader.dataset), 100.0 * correct / total
 
-
+# Vyhodnotenie modelu na validačnej alebo testovacej množine
 def evaluate(model, dataloader, criterion, dev):
     model.eval()
     running_loss = 0.0
     y_true, y_pred = [], []
 
+    # Deaktivácia výpočtu gradientov počas vyhodnocovania modelu
     with torch.no_grad():
         for images, labels in dataloader:
             images, labels = images.to(dev), labels.to(dev)
@@ -148,7 +154,7 @@ def evaluate(model, dataloader, criterion, dev):
 
             running_loss += loss.item() * images.size(0)
             preds = torch.argmax(outputs, dim=1)
-
+            # Ukladanie skutočných a predikovaných hodnôt
             y_true.extend(labels.cpu().numpy())
             y_pred.extend(preds.cpu().numpy())
 
@@ -158,13 +164,19 @@ def evaluate(model, dataloader, criterion, dev):
 
 
 def run_training(model, train_dl, val_dl, dev, epochs: int = 10, lr: float = 1e-3):
+    # Inicializácia stratovej funkcie a optimalizátora
     criterion = nn.CrossEntropyLoss()
+    # Adam je vhodný optimalizátor pre CNN
     optimizer = optim.Adam(model.parameters(), lr=lr)
+    # Vypísanie informácií o trénovaní
     history = {"train_loss": [], "val_loss": [], "train_acc": [], "val_acc": []}
 
+    # Ukladanie najlepších váh modelu
+    # Tieto vahy budú použité na testovanie po skončení trénovania
     best_val_loss = float("inf")
     best_weights = copy.deepcopy(model.state_dict())
 
+    # Trénovanie modelu po zadaný počet epoch
     for epoch in range(epochs):
         tr_loss, tr_acc = train_epoch(model, train_dl, criterion, optimizer, dev)
         va_loss, va_acc, _, _ = evaluate(model, val_dl, criterion, dev)
@@ -238,7 +250,7 @@ plt.savefig(cm_path, dpi=200)
 #plt.show()
 plt.close()
 
-# Najčastejšie zámeny (mimo diagonály, tá obsahuje správne odpovede)
+# Najčastejšie zámeny
 cm_errors = cm.copy()
 np.fill_diagonal(cm_errors, 0)
 top_indices = np.argsort(cm_errors.ravel())[::-1][:5]

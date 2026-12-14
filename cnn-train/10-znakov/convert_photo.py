@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Prevod fotky ručne napísaného znaku na obrázok, aký pozná sieť (28x28, biely znak na čiernom).
 

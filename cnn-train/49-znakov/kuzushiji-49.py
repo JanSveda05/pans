@@ -13,8 +13,8 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import train_test_split
 
-from PIL import Image
-import torch
+from PIL import Image                   
+import torch                
 from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
 import torch.nn as nn
@@ -272,7 +272,6 @@ history_path = out_dir / "training_history.png"
 plt.savefig(history_path, dpi=200)
 plt.close()
 
-# Testovanie, Confusion Matrix a uloženie modelu
 # Testovanie, Confusion Matrix a uloženie modelu
 criterion = nn.CrossEntropyLoss()
 test_loss, test_acc, y_true, y_pred = evaluate(

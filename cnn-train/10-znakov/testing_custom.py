@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import json
 from pathlib import Path
 import numpy as np
@@ -28,9 +27,8 @@ OWN_PREFIX = "moj_"  # takto začínajú obrázky z convert_photo.py
 # Čísla našich 10 znakov v K49 (podľa k49_classmap.csv), tie medzi neznáme nepatria
 K49_KNOWN = [4, 6, 12, 17, 20, 25, 30, 35, 41, 46]
 
-
+# Vlastná CNN, rovnaká ako v kuzushiji-MNIST.py
 class KuzushijiCNN(nn.Module):
-    """Rovnaká sieť ako v kuzushiji-MNIST.py."""
 
     def __init__(self):
         super().__init__()
@@ -58,7 +56,7 @@ class KuzushijiCNN(nn.Module):
         x = self.classifier(x)
         return x
 
-
+# Potrebujeme predikciu pre viac obrázkov naraz, lebo F1 závisí od pomeru známych a neznámych
 def predict_batch(model: nn.Module, images: np.ndarray, device: torch.device) -> tuple[np.ndarray, np.ndarray]:
     """Pre obrázky (N, 28, 28) vráti najvyššie skóre (logit pred softmaxom) a číslo triedy."""
     x = (torch.from_numpy(images).unsqueeze(1).float() / 255 - 0.5) / 0.5  # ako v preprocess_image
@@ -70,18 +68,8 @@ def predict_batch(model: nn.Module, images: np.ndarray, device: torch.device) ->
             classes.append(top.indices.cpu())
     return torch.cat(scores).numpy(), torch.cat(classes).numpy()
 
-
+# Nájde najlepšie min_score pre F1 na testovacej množine KMNIST + neznáme znaky z K49.
 def find_min_score(model: nn.Module, device: torch.device) -> None:
-    """
-    Nájde najnižšie skóre, pri ktorom sieti ešte veríme (pod ním je obrázok "neznámy"),
-    a uloží ho do min_score.json k modelu.
-
-    Ako prah vyskúša každé namerané skóre a vyberie to s najvyšším macro F1 (priemer F1
-    cez 10 znakov a triedu "neznámy"). Známe znaky sú z KMNIST test, neznáme z K49 test.
-
-    Spúšťa sa len raz, ručne po natrénovaní nového modelu (trvá asi 1,5 minúty). Výsledok je
-    pri pevnom seede vždy rovnaký, preto ho main() pri bežnom behu iba číta zo súboru.
-    """
     known_images = np.load(KMNIST_DIR / "kmnist-test-imgs.npz")["arr_0"]
     known_labels = np.load(KMNIST_DIR / "kmnist-test-labels.npz")["arr_0"]
     k49_images = np.load(K49_DIR / "k49-test-imgs.npz")["arr_0"]
@@ -107,7 +95,7 @@ def find_min_score(model: nn.Module, device: torch.device) -> None:
     MIN_SCORE_PATH.write_text(json.dumps(result, indent=4), encoding="utf-8")
     print(f"Uložené do {MIN_SCORE_PATH.name}: {result}")
 
-
+# Preprocesovanie obrázkov z vlastných súborov: načíta, prevedie na odtiene sivej, zmenší na 28x28 a normalizuje.
 def preprocess_image(image_path: Path) -> torch.Tensor:
     transform = transforms.Compose([
         transforms.ToTensor(),
@@ -117,15 +105,13 @@ def preprocess_image(image_path: Path) -> torch.Tensor:
     img = img.resize((28, 28), Image.Resampling.BILINEAR)
     return transform(img).unsqueeze(0)  # tvar (1, 1, 28, 28)
 
-
+# Prečíta správnu odpoveď zo súboru podľa názvu: ki.png, moj_ki.png aj moj_ki_2.png -> "ki".
 def label_from_name(image_path: Path) -> str:
-    """Správna odpoveď podľa názvu súboru: ki.png, moj_ki.png aj moj_ki_2.png -> "ki"."""
     name = image_path.stem.removeprefix(OWN_PREFIX).split("_")[0]
     return name if name in CLASS_NAMES else UNKNOWN
 
-
+# Vypíše úspešnosť a zoznam omylov; rows = (cesta, správny znak, tip siete).
 def print_score(name: str, rows: list[tuple[Path, str, str]]) -> None:
-    """Vypíše úspešnosť a zoznam omylov; rows = (cesta, správny znak, tip siete)."""
     if not rows:
         return
     wrong = [row for row in rows if row[1] != row[2]]
@@ -142,11 +128,11 @@ def main() -> None:
     model.load_state_dict(torch.load(WEIGHTS_PATH, map_location=device, weights_only=True))
     model.eval()
 
-    # Iba po natrénovaní nového modelu: raz odkomentujte, spustite a znova zakomentujte
+    # Iba po natrénovaní modelu
     # find_min_score(model, device)
     MIN_SCORE = json.loads(MIN_SCORE_PATH.read_text(encoding="utf-8"))["min_score"]
 
-    # Sem doplňte cesty k vlastným obrázkom
+    # vlastné obrázky
     custom_images = [
         BASE_DIR / "data/test/tsu.png",
         BASE_DIR / "data/test/su.png",
@@ -167,10 +153,11 @@ def main() -> None:
         BASE_DIR / "data/test/moj_ultimate_test.png",
     ]
 
-    results = []  # dvojice (obrázok, predpovedaná trieda) pre show_images
-    titles = []
-    scored = []  # trojice (cesta, správny znak, tip siete)
+    results = []    # dvojice (obrázok, predpovedaná trieda) pre show_images
+    titles = []     # zoznam titulkov pre show_images
+    scored = []     # trojice (cesta, správny znak, tip siete)
 
+    # Obrazky -> tensors
     for img_path in custom_images:
         x = preprocess_image(img_path).to(device)
 

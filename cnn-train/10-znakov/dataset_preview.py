@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import random
 from pathlib import Path
 import matplotlib.pyplot as plt
